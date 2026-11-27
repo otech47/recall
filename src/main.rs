@@ -1,4 +1,4 @@
-//! recall: deterministic index and search over Claude Code, Codex and Kimi Code transcripts.
+//! Deterministic index and search over Claude Code, Codex, Kimi Code and Neon transcripts.
 //! One binary: deterministic ranking by default, an optional model pick behind `recall agent`.
 
 use memmap2::Mmap;
@@ -1493,7 +1493,7 @@ fn cmd_show(recs: &[Value], prefix: &str, as_json: bool) {
 
 // ---------------------------------------------------------------- cli
 
-const USAGE: &str = r#"recall: describe a past coding-agent session in your own words and get its id and resume command. Reads every Claude Code, Codex and Kimi Code transcript on this machine.
+const USAGE: &str = r#"recall: describe a past coding-agent session in your own words and get its id and resume command. Searches Claude Code, Codex, Kimi Code and Neon transcripts on this machine.
 
 usage
   recall "<what you remember>"          find an exact session ID, or rank sessions by how well their prompts, title, project and touched files match your words. No model call. In a terminal it shows the top three and waits for a key. Piped or with -j it prints the top ten and the resume command of the first.
