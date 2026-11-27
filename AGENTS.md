@@ -1,6 +1,6 @@
 # recall, for coding agents
 
-recall finds a past coding-agent session on this machine from a description and prints its id and resume command. It reads Claude Code, Codex and Kimi Code transcripts in place. One Rust binary, no runtime dependencies.
+recall finds a past coding-agent session on this machine from a description and prints its id and resume command. It reads Claude Code, Codex, Kimi Code and Neon transcripts in place. One Rust binary, no runtime dependencies.
 
 ## Install
 

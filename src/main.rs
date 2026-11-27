@@ -382,6 +382,7 @@ fn resume_cmd(harness: &str, sid: &str, cwd: &str) -> String {
         "claude" => format!("claude --resume {sid}"),
         "codex" => format!("codex resume {sid}"),
         "kimi" => format!("kimi --session {sid}"),
+        "agy" => format!("agy --conversation {sid}"),
         _ => return String::new(),
     };
     match dev_shell(cwd) {
@@ -743,6 +744,47 @@ fn parse_kimi(state_path: &Path) -> Option<Session> {
     Some(s)
 }
 
+fn parse_agy(path: &Path) -> Option<Session> {
+    let folder = path.ancestors().nth(3)?;
+    let meta: Value =
+        serde_json::from_slice(&fs::read(folder.join("otech-session.json")).ok()?).ok()?;
+    let id = folder.file_name()?.to_str()?;
+    if meta.get("session_id")?.as_str()? != id {
+        return None;
+    }
+    let mut session = Session::new("agy", id.into(), path);
+    session.cwd = meta.get("cwd")?.as_str()?.to_owned();
+    session.title = fs::read(folder.join("otech-title.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .and_then(|row| row["title"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    for_each_line(path, |line| {
+        let Ok(row) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if let Some(ts) = row["created_at"].as_str() {
+            if session.started.is_empty() {
+                session.started = ts.into();
+            }
+            session.ended = ts.into();
+        }
+        if row["source"] == "USER_EXPLICIT" && row["type"] == "USER_INPUT" {
+            if let Some(content) = row["content"].as_str() {
+                let human = content
+                    .strip_prefix("<USER_REQUEST>\n")
+                    .and_then(|s| s.rsplit_once("\n</USER_REQUEST>").map(|(v, _)| v))
+                    .unwrap_or(content);
+                session.add_prompt(human);
+            }
+        } else if row["source"] == "MODEL" && row["tool_calls"].is_array() {
+            session.add_paths(row["tool_calls"].to_string().as_bytes());
+        }
+    })
+    .ok()?;
+    Some(session)
+}
+
 fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
     memchr::memmem::rfind(hay, needle)
 }
@@ -770,13 +812,16 @@ fn archive_dir() -> PathBuf {
         .unwrap_or_else(|_| home().join(".agent-archive"))
 }
 
-fn store_roots() -> Vec<(String, PathBuf, PathBuf, PathBuf)> {
+type StoreRoots = (String, PathBuf, PathBuf, PathBuf, PathBuf);
+
+fn store_roots() -> Vec<StoreRoots> {
     let h = home();
     let mut roots = vec![(
         String::new(),
         h.join(".claude").join("projects"),
         h.join(".codex").join("sessions"),
         h.join(".kimi-code").join("sessions"),
+        h.join(".gemini/antigravity-cli/brain"),
     )];
     for mac in list_dir(&archive_dir()) {
         if mac.is_dir() {
@@ -789,6 +834,7 @@ fn store_roots() -> Vec<(String, PathBuf, PathBuf, PathBuf)> {
                 mac.join("claude"),
                 mac.join("codex"),
                 mac.join("kimi"),
+                mac.join("agy"),
             ));
         }
     }
@@ -796,17 +842,14 @@ fn store_roots() -> Vec<(String, PathBuf, PathBuf, PathBuf)> {
 }
 
 /// The Mac name is empty for a live store; the path is the same for every copy of a session.
-fn origin(
-    harness: &str,
-    path: &str,
-    roots: &[(String, PathBuf, PathBuf, PathBuf)],
-) -> (String, String) {
+fn origin(harness: &str, path: &str, roots: &[StoreRoots]) -> (String, String) {
     let p = Path::new(path);
-    for (mac, claude, codex, kimi) in roots {
+    for (mac, claude, codex, kimi, agy) in roots {
         let root = match harness {
             "claude" => claude,
             "codex" => codex,
             "kimi" => kimi,
+            "agy" => agy,
             _ => continue,
         };
         if let Ok(rel) = p.strip_prefix(root) {
@@ -860,8 +903,14 @@ fn dedup(recs: Vec<Value>) -> Vec<Value> {
 
 fn discover() -> Vec<(&'static str, PathBuf)> {
     let mut out = vec![];
-    for (_, claude, codex, kimi) in store_roots() {
+    for (_, claude, codex, kimi, agy) in store_roots() {
         discover_root(&mut out, &claude, &codex, &kimi);
+        for folder in list_dir(&agy) {
+            let path = folder.join(".system_generated/logs/transcript.jsonl");
+            if folder.join("otech-session.json").is_file() && path.is_file() {
+                out.push(("agy", path));
+            }
+        }
     }
     out
 }
@@ -979,7 +1028,9 @@ fn build_index(full: bool, verbose: bool) -> Vec<Value> {
             let s = match *harness {
                 "claude" => parse_claude(p).ok(),
                 "codex" => parse_codex(p, &titles).ok().flatten(),
-                _ => parse_kimi(p),
+                "kimi" => parse_kimi(p),
+                "agy" => parse_agy(p),
+                _ => None,
             };
             s.map(|mut s| {
                 s.mtime = mt;
@@ -1465,7 +1516,7 @@ options
   -a, --agent <name>      who answers in agent search: claude (default), codex, kimi, local. Codex and kimi take 25 to 40 seconds to start in print mode. local is the ollama server on this machine. Deep search always runs on claude.
   -m, --model <name>      model for agent search, passed through as is. Default sonnet for claude (haiku is correct too but 3x slower here), qwen3.8:27b-mlx for local, the agent's own default otherwise. With recall deep, the model for deep search.
   -n, --limit <n>         how many results to print (default 3 in a terminal, 10 when piped or with -j). Agent search always reads at least ten candidates.
-  -f, --from <harness>    only claude, codex or kimi sessions
+  -f, --from <harness>    select claude, codex, kimi or neon sessions
   -p, --project <text>    only sessions whose project directory or path contains this, case-insensitive
   -s, --since <date>      only sessions that ended on or after YYYY-MM-DD. Without it, phrases like "yesterday", "last week", "a few weeks ago", "last month" set a wide window on their own.
   -u, --until <date>      only sessions that started on or before YYYY-MM-DD
@@ -1497,7 +1548,8 @@ what gets indexed
   Claude Code   ~/.claude/projects/<slug>/<id>.jsonl, subagent agent-*.jsonl files skipped
   Codex         ~/.codex/sessions/Y/M/D/rollout-*.jsonl, only threads a user started, names from session_index.jsonl
   Kimi Code     ~/.kimi-code/sessions/wd_*/session_*/agents/main/wire.jsonl plus state.json
-  Archive       ~/.agent-archive/<mac>/{claude,codex,kimi}/, same layouts; a session found twice is listed once, live copy first"#;
+  Neon          ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl
+  Archive       ~/.agent-archive/<mac>/{claude,codex,kimi,agy}/, same layouts; a session found twice is listed once, live copy first"#;
 
 const COMMANDS: &[&str] = &[
     "agent", "deep", "search", "index", "grep", "show", "resume", "stats",
@@ -1575,9 +1627,12 @@ fn parse_args() -> Args {
         }
         i += 1;
     }
-    if let Some(h) = &a.harness {
-        if !matches!(h.as_str(), "claude" | "codex" | "kimi") {
-            eprintln!("unknown harness {h}: use claude, codex or kimi");
+    if let Some(h) = &mut a.harness {
+        if matches!(h.as_str(), "neon" | "antigravity") {
+            *h = "agy".into();
+        }
+        if !matches!(h.as_str(), "claude" | "codex" | "kimi" | "agy") {
+            eprintln!("unknown harness {h}: use claude, codex, kimi or neon");
             std::process::exit(2);
         }
     }

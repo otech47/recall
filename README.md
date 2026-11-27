@@ -1,6 +1,6 @@
 # recall
 
-Describe a past coding-agent session from memory and get back its id and the command that reopens it. Works across Claude Code, Codex and Kimi Code.
+Describe a past coding-agent session from memory and get back its id and the command that reopens it. Recall searches Claude Code, Codex, Kimi Code and Neon (Google Antigravity).
 
 ```
 recall "the one where I made my claude skills and hooks work in codex, then kimi"
@@ -113,6 +113,7 @@ python3 tests/search.py
 | Claude Code | `~/.claude/projects/<slug>/<id>.jsonl`, subagent `agent-*.jsonl` files skipped | `claude --resume <id>` |
 | Codex | `~/.codex/sessions/Y/M/D/rollout-*.jsonl`, only threads a user started, names from `session_index.jsonl` | `codex resume <id>` |
 | Kimi Code | `~/.kimi-code/sessions/wd_*/session_*/agents/main/wire.jsonl` plus `state.json` | `kimi --session <id>` |
+| Neon | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` with its harness workspace record | `agy --conversation <id>` on the Mac that ran it |
 
 Sessions in a workspace with `flake.nix` resume through `nix develop`, including sessions started in subdirectories. Fedi worktrees use the `worktree` shell.
 

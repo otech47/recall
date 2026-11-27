@@ -32,13 +32,31 @@ class SearchTest(unittest.TestCase):
         records = [self.record('different-session', first='Find ' + sid), self.record(sid)]
         self.assertEqual([row['id'] for row in self.search(records, sid)], [sid])
 
-    def test_all_three_agent_ids_support_case_and_whitespace(self):
+    def test_native_agent_ids_support_case_and_whitespace(self):
         for agent, sid in [('claude', 'd45f57a0-098c-48a9-9058-c0d2d7af35da'),
                            ('codex', '01a0f1d5-3998-7c62-9bee-26921cfd4466'),
-                           ('kimi', 'session_09815094-faa0-456d-bfe9-9f2e299563d1')]:
+                           ('kimi', 'session_09815094-faa0-456d-bfe9-9f2e299563d1'),
+                           ('agy', '9cb15094-faa0-456d-bfe9-9f2e299563d1')]:
             with self.subTest(agent=agent):
                 records = [self.record(sid, harness=agent)]
                 self.assertEqual(self.search(records, ' ' + sid.upper() + ' ')[0]['id'], sid)
+
+    def test_neon_archive_is_searchable_on_another_mac(self):
+        sid = '9cb15094-faa0-456d-bfe9-9f2e299563d1'
+        folder = self.root / '.agent-archive/test-mac/agy' / sid
+        log = folder / '.system_generated/logs/transcript.jsonl'
+        log.parent.mkdir(parents=True)
+        (folder / 'otech-session.json').write_text(json.dumps({'session_id': sid, 'cwd': str(self.root)}))
+        record = {'type': 'USER_INPUT', 'source': 'USER_EXPLICIT', 'created_at': '2026-11-27T17:02:21Z',
+                  'content': '<USER_REQUEST>\narchive marker\n</USER_REQUEST>\n<ADDITIONAL_METADATA>internal'}
+        log.write_text(json.dumps(record) + '\n')
+        env = dict(self.env, HOME=str(self.root), RECALL_ARCHIVE_DIR=str(self.root / '.agent-archive'))
+        result = subprocess.run([self.binary, sid, '-f', 'neon', '-j'], env=env,
+                                capture_output=True, text=True, check=True)
+        hit = json.loads(result.stdout)[0]
+        self.assertEqual(hit['harness'], 'agy')
+        self.assertEqual(hit['first'], 'archive marker')
+        self.assertIn('archived from test-mac', hit['resume'])
 
     def test_id_lookup_obeys_exclusions_and_filters(self):
         sid = 'd45f57a0-098c-48a9-9058-c0d2d7af35da'

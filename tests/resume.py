@@ -28,7 +28,7 @@ os.environ['IN_NIX_SHELL'] = 'impure'
 os.environ['RECALL_TEST_FLAKE'] = sys.argv[2]
 os.execvp(sys.argv[4], sys.argv[4:])
 ''')
-        for agent in ('claude', 'codex', 'kimi', 'agent'):
+        for agent in ('claude', 'codex', 'kimi', 'agy', 'agent'):
             self.script(agent, '''#!/usr/bin/env python3
 import json, os, sys
 print(json.dumps({'argv': [os.path.basename(sys.argv[0]), *sys.argv[1:]],
@@ -65,7 +65,8 @@ print(json.dumps({'argv': [os.path.basename(sys.argv[0]), *sys.argv[1:]],
         root = self.workspace()
         for harness, args in [('claude', ['claude', '--resume']),
                               ('codex', ['codex', 'resume']),
-                              ('kimi', ['kimi', '--session'])]:
+                              ('kimi', ['kimi', '--session']),
+                              ('agy', ['agy', '--conversation'])]:
             with self.subTest(harness=harness):
                 self.session(root, harness)
                 result = self.resumed()
