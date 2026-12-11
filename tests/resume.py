@@ -15,6 +15,7 @@ class ResumeTest(unittest.TestCase):
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.env = dict(os.environ, RECALL_INDEX_DIR=str(self.root),
+                        RECALL_DEV_SHELLS=str(self.root / 'dev-shells'),
                         PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
         self.script('bash', '#!/bin/sh\nexec /bin/bash --noprofile --norc "$@"\n')
         self.script('nix', '''#!/usr/bin/env python3
@@ -125,6 +126,25 @@ print(json.dumps({'argv': [os.path.basename(sys.argv[0]), *sys.argv[1:]],
         self.session(self.workspace(flake=False))
         self.assertNotIn('nix develop', self.recall('resume', 'resume-test').stdout)
         self.assertIsNone(self.resumed()['flake'])
+
+    def test_folder_without_a_flake_enters_its_mapped_checkout_shell(self):
+        folder = self.workspace('fedibtc', flake=False)
+        checkout = folder / 'fedi'
+        checkout.mkdir()
+        (checkout / 'flake.nix').touch()
+        (self.root / 'dev-shells').write_text(f'# folder, then checkout\n{folder} {checkout}\n')
+        for harness in ('claude', 'codex', 'kimi', 'agy'):
+            self.session(folder, harness)
+            result = self.resumed()
+            self.assertEqual(result['cwd'], str(folder))
+            self.assertEqual(result['flake'], str(checkout))
+            self.assertEqual(result['nix'], 'impure')
+
+    def test_mapped_folder_without_its_checkout_stays_plain(self):
+        folder = self.workspace('fedibtc', flake=False)
+        (self.root / 'dev-shells').write_text(f'{folder} {folder / "fedi"}\n')
+        self.session(folder)
+        self.assertNotIn('nix develop', self.recall('resume', 'resume-test').stdout)
 
     def test_nix_failure_does_not_launch_the_agent(self):
         self.env['RECALL_NIX_FAILURE'] = '1'

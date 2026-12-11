@@ -92,6 +92,8 @@ ln -s "$PWD/target/release/recall" ~/.local/bin/recall
 
 The index lives at `~/.agents/recall/index.jsonl`. `RECALL_INDEX_DIR` moves it, `RECALL_AGENT` and `RECALL_MODEL` set the defaults for agent search, and `RECALL_DEEP_MODEL` sets the model for deep search.
 
+A session whose folder sits inside a Nix flake resumes in that flake's dev shell. A folder with no flake of its own, such as one that holds several repositories, can name the checkout whose shell its sessions use in `~/.agents/tools/dev-shells`, one `<folder> <checkout>` pair per line. The shell is entered from inside the checkout and the session resumes in its own folder. `RECALL_DEV_SHELLS` moves that file.
+
 ## Tests
 
 Run the search regressions against the release binary with Python's standard library:

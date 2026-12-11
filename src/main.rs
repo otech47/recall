@@ -371,6 +371,35 @@ fn dev_shell(cwd: &str) -> Option<String> {
     Some(format!("{}{shell}", root.display()))
 }
 
+/// The checkout whose dev shell a folder without a flake uses, such as a folder that holds several
+/// checkouts. `~/.agents/tools/dev-shells` lists `<folder> <checkout>` per line, `RECALL_DEV_SHELLS`
+/// moves it.
+fn mapped_checkout(cwd: &str) -> Option<String> {
+    static MAP: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let map = MAP.get_or_init(|| {
+        let home = home().to_string_lossy().into_owned();
+        let path = std::env::var("RECALL_DEV_SHELLS")
+            .unwrap_or_else(|_| format!("{home}/.agents/tools/dev-shells"));
+        let expand = |p: &str| match p.strip_prefix('~') {
+            Some(rest) => format!("{home}{rest}"),
+            None => p.to_string(),
+        };
+        fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| {
+                let mut words = l.split_whitespace();
+                Some((expand(words.next()?), expand(words.next()?)))
+            })
+            .collect()
+    });
+    let dir = cwd.trim_end_matches('/');
+    map.iter()
+        .find(|(folder, checkout)| folder == dir && Path::new(checkout).join("flake.nix").is_file())
+        .map(|(_, checkout)| checkout.clone())
+}
+
 fn resume_cmd(harness: &str, sid: &str, cwd: &str) -> String {
     let cd = if cwd.is_empty() {
         String::new()
@@ -387,7 +416,16 @@ fn resume_cmd(harness: &str, sid: &str, cwd: &str) -> String {
     };
     match dev_shell(cwd) {
         Some(flake) => format!("{cd}env -u CARGO_BUILD_TARGET_DIR -u CARGO_TARGET_DIR -u TS_RS_EXPORT_DIR -u REPO_ROOT nix develop {} -c {cmd}", shell_quote(&flake)),
-        None => format!("{cd}{cmd}"),
+        // the shell derives its build folders from the checkout it is entered in, then the session
+        // goes back to its own folder
+        None => match mapped_checkout(cwd) {
+            Some(checkout) => format!(
+                "cd {checkout} && env -u CARGO_BUILD_TARGET_DIR -u CARGO_TARGET_DIR -u TS_RS_EXPORT_DIR -u REPO_ROOT nix develop {checkout} -c bash -c 'cd \"$0\" && exec \"$@\"' {} {cmd}",
+                shell_quote(cwd),
+                checkout = shell_quote(&checkout)
+            ),
+            None => format!("{cd}{cmd}"),
+        },
     }
 }
 
