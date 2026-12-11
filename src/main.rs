@@ -371,9 +371,8 @@ fn dev_shell(cwd: &str) -> Option<String> {
     Some(format!("{}{shell}", root.display()))
 }
 
-/// The checkout whose dev shell a folder without a flake uses, such as a folder that holds several
-/// checkouts. `~/.agents/tools/dev-shells` lists `<folder> <checkout>` per line, `RECALL_DEV_SHELLS`
-/// moves it.
+/// Checkout whose dev shell a flake-less folder uses. `~/.agents/tools/dev-shells` lists
+/// `<folder> <checkout>` per line, `RECALL_DEV_SHELLS` moves it.
 fn mapped_checkout(cwd: &str) -> Option<String> {
     static MAP: OnceLock<Vec<(String, String)>> = OnceLock::new();
     let map = MAP.get_or_init(|| {
